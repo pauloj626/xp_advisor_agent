@@ -1,0 +1,93 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>XP Advisor - Report Generation</title>
+    <style>
+        body { font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #f4f7f6; color: #333; margin: 0; padding: 20px; }
+        .container { max-width: 900px; margin: 0 auto; background: #fff; padding: 30px; border-radius: 8px; box-shadow: 0 4px 12px rgba(0,0,0,0.1); }
+        h1 { text-align: center; color: #1e2b3c; }
+        .upload-zones { display: flex; gap: 20px; margin-bottom: 30px; flex-wrap: wrap; }
+        .file-box { flex: 1; min-width: 250px; background: #f8fbff; border: 2px dashed #007bff; border-radius: 8px; padding: 20px; text-align: center; }
+        .file-box h3 { margin-top: 0; color: #007bff; font-size: 16px; }
+        .file-box input[type="file"] { width: 100%; margin-top: 10px; cursor: pointer; }
+        .btn-generate { display: block; width: 100%; padding: 15px; font-size: 18px; color: #fff; background: #007bff; border: none; border-radius: 5px; cursor: pointer; transition: 0.3s; font-weight: bold; }
+        .btn-generate:hover { background: #0056b3; }
+        
+        /* Loading Overlay */
+        #loading-overlay { display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255,255,255,0.95); z-index: 1000; align-items: center; justify-content: center; flex-direction: column; }
+        .spinner { border: 8px solid #f3f3f3; border-top: 8px solid #007bff; border-radius: 50%; width: 60px; height: 60px; animation: spin 1s linear infinite; }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #loading-text { margin-top: 20px; font-size: 20px; font-weight: bold; color: #333; text-align: center; }
+        .warning { color: #dc3545; font-size: 14px; text-align: center; display: none; margin-bottom: 15px; font-weight: bold; }
+    </style>
+</head>
+<body>
+
+<div id="loading-overlay">
+    <div class="spinner"></div>
+    <div id="loading-text">Starting processing...</div>
+</div>
+
+<div class="container">
+    <h1>Monthly Report Generator</h1>
+    
+    <div id="error-msg" class="warning">Please select all three files before generating the report.</div>
+
+    <form action="/generate_report" method="POST" enctype="multipart/form-data" id="upload-form">
+        <div class="upload-zones">
+            <div class="file-box">
+                <h3>1. Client Portfolio</h3>
+                <input type="file" name="file_portfolio" id="file_portfolio" accept=".txt" required>
+            </div>
+            <div class="file-box">
+                <h3>2. Risk Profile</h3>
+                <input type="file" name="file_risk" id="file_risk" accept=".txt" required>
+            </div>
+            <div class="file-box">
+                <h3>3. Macro Analysis</h3>
+                <input type="file" name="file_macro" id="file_macro" accept=".txt" required>
+            </div>
+        </div>
+        <button type="button" class="btn-generate" onclick="startProcessing()">Generate Smart Report</button>
+    </form>
+</div>
+
+<script>
+    function startProcessing() {
+        const filePortfolio = document.getElementById('file_portfolio').files.length;
+        const fileRisk = document.getElementById('file_risk').files.length;
+        const fileMacro = document.getElementById('file_macro').files.length;
+        const errorMsg = document.getElementById('error-msg');
+
+        if (filePortfolio === 0 || fileRisk === 0 || fileMacro === 0) {
+            errorMsg.style.display = 'block';
+            return;
+        }
+
+        errorMsg.style.display = 'none';
+        const overlay = document.getElementById("loading-overlay");
+        const textElement = document.getElementById("loading-text");
+        overlay.style.display = "flex";
+
+        const messages = [
+            "Extracting structured data from files...",
+            "Calculating profitability and crossing with macro scenario...",
+            "Analyzing client risk profile...",
+            "Drafting personalized letter with AI...",
+            "Finalizing document formatting..."
+        ];
+        
+        let i = 0;
+        setInterval(() => {
+            if (i < messages.length) {
+                textElement.innerText = messages[i];
+                i++;
+            }
+        }, 3000);
+
+        document.getElementById("upload-form").submit();
+    }
+</script>
+</body>
+</html>
