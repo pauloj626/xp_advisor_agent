@@ -1,6 +1,7 @@
 import os
 import base64
 import smtplib
+import uuid
 from dotenv import load_dotenv, find_dotenv
 from email.mime.text import MIMEText
 from email.mime.multipart import MIMEMultipart
@@ -15,15 +16,17 @@ from flask import Flask, render_template, request, session, jsonify
 import pandas as pd
 
 from parsers.portfolio_parser import parse_portfolio
-from parsers.llm_parsers import parse_risk_profile, parse_macro_analysis
-from services.brapi_service import fetch_market_data
+from parsers.llm_parsers import parse_risk_profile, parse_macro_analysis, sanitize_tickers_with_ai
+from services.brapi_service import fetch_market_data, fetch_historical_data, fetch_historical_data_with_fallback
 from core.kpi_calculator import calculate_kpis
 from services.llm_agents import generate_html_report, answer_chatbot_question
 from core.recommendation_engine import generate_tactical_recommendations
-from parsers.llm_parsers import parse_ideal_macro_allocation, parse_sector_strategy
+from parsers.llm_parsers import parse_ideal_macro_allocation, parse_sector_strategy, parse_alternative_strategy
 
 app = Flask(__name__)
-app.secret_key = os.urandom(24)
+app.secret_key = os.getenv("FLASK_SECRET_KEY", "xp_advisor_super_secret_key_123")
+
+APP_CACHE = {}
 
 @app.route('/')
 def index():
@@ -43,29 +46,59 @@ def generate_report():
     text_macro = file_macro.read().decode('utf-8')
 
     portfolio_dict = parse_portfolio(text_portfolio)
+
+    # 1. Extração Original
+    original_tickers = portfolio_dict.get("equities", {}).get("ticker", [])
+    # 2. Sanitização via LLM (Resolve o ARZZ3 -> AZZA3)
+    if original_tickers:
+        sanitization_result = sanitize_tickers_with_ai(original_tickers)
+        corrected_tickers = [item["corrected_ticker"] for item in sanitization_result.get("validated_tickers", [])]
+        
+        # Atualiza o dicionário com os tickers novos para o resto da aplicação
+        portfolio_dict["equities"]["ticker"] = corrected_tickers
+    else:
+        corrected_tickers = []
+
     risk_profile = parse_risk_profile(text_risk)
     macro_data = parse_macro_analysis(text_macro)
+    alternative_strategy = parse_alternative_strategy(text_risk)
 
     tickers = portfolio_dict.get("equities", {}).get("ticker", [])
     market_data = fetch_market_data(tickers)
+    #historical_market_data = fetch_historical_data(tickers, range_val="5y", interval="1d")
+    historical_market_data = fetch_historical_data_with_fallback(corrected_tickers, range_val="5y", interval="1d")
 
     ideal_allocation = parse_ideal_macro_allocation(text_risk)
-    sector_strategy = parse_sector_strategy(text_risk)
+    sector_strategy = parse_sector_strategy(text_risk, macro_data, ideal_allocation, portfolio_dict)
     
-    kpis = calculate_kpis(portfolio_dict, market_data)
+    kpis = calculate_kpis(portfolio_dict, market_data, historical_market_data)
 
     # Gera os sinais de compra/venda determinísticos
-    tactical_signals = generate_tactical_recommendations(portfolio_dict, kpis, ideal_allocation, sector_strategy)
+    tactical_signals = generate_tactical_recommendations(portfolio_dict, kpis, ideal_allocation, sector_strategy, alternative_strategy)
+
+    print("\n================ SECTOR STRATEGY ================")
+    print(sector_strategy)
+
+    print("\n================ TACTICAL SIGNALS ================")
+    print(tactical_signals)
+
+    print("==================================================\n")
 
     report_html = generate_html_report(kpis, macro_data, risk_profile, tactical_signals)
 
-    session['client_data'] = {
+    # Gera um ID único para o usuário e salva apenas esse ID (que é leve) no cookie
+    session_id = str(uuid.uuid4())
+    session['session_id'] = session_id
+
+    APP_CACHE[session_id] = {
         "portfolio": portfolio_dict,
         "kpis": kpis,
         "profile": risk_profile,
         "macro": macro_data,
-        "signals": tactical_signals
+        "signals": tactical_signals,
+        "report_html": report_html 
     }
+
     session['chat_history'] = []
 
     general_kpis = kpis.get("general_kpis", {})
@@ -87,6 +120,12 @@ def generate_report():
     class_data_return = list(return_by_class.values())
     class_data_allocation = list(allocation_by_class.values())
 
+    # Extract the time-series returns
+    return_1m_pct = general_kpis.get("return_1m_pct", 0.0)
+    return_6m_pct = general_kpis.get("return_6m_pct", 0.0)
+    return_12m_pct = general_kpis.get("return_12m_pct", 0.0)
+    return_historical_pct = general_kpis.get("return_historical_pct", 0.0)
+
     return render_template(
         'report.html',
         client_name=general_kpis.get("client", "N/A"),
@@ -94,6 +133,10 @@ def generate_report():
         wealth_fmt=wealth_fmt,
         total_invested_fmt=total_invested_fmt,
         balance_fmt=balance_fmt,
+        return_1m_pct=return_1m_pct,
+        return_6m_pct=return_6m_pct,
+        return_12m_pct=return_12m_pct,
+        return_historical_pct=return_historical_pct,
         period_return=period_return,
         report_html=report_html,
         class_labels=class_labels,
@@ -116,7 +159,8 @@ def api_chat():
         return jsonify({"error": "Empty message"}), 400
 
     history = session.get('chat_history', [])
-    client_data = session.get('client_data', {})
+    session_id = session.get('session_id')
+    client_data = APP_CACHE.get(session_id, {})
 
     ai_response = answer_chatbot_question(user_message, history, client_data)
 
