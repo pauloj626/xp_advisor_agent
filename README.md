@@ -103,8 +103,7 @@ graph TD
 ```
 -->
 
-<img width="2061" height="911" alt="System Architecture drawio_2" src="https://github.com/user-attachments/assets/4e58da32-5f60-4d0b-9242-032a4d14b40b" />
-
+<img width="2061" height="911" alt="System Architecture drawio_1" src="https://github.com/user-attachments/assets/8272648b-1666-47a1-99e6-e29aca282545" />
 
 ---
 
